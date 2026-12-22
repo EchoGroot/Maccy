@@ -223,3 +223,78 @@ struct ItemEditorView: View {
     dismiss()
   }
 }
+
+struct FavoriteEditorView: View {
+  @Environment(\.dismiss) private var dismiss
+  @FocusState private var noteFocused: Bool
+  @State private var note: String
+  @State private var saveFailed = false
+
+  let item: HistoryItemDecorator
+  let history: History
+
+  init(for item: HistoryItemDecorator, history: History) {
+    self.item = item
+    self.history = history
+    _note = State(initialValue: item.item.favoriteNote ?? "")
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Text(item.isFavorite ? "Edit Favorite" : "New Favorite")
+        .font(.headline)
+
+      TextField("Optional note", text: $note, axis: .vertical)
+        .lineLimit(2...5)
+        .textFieldStyle(.plain)
+        .padding(8)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+        .focused($noteFocused)
+        .accessibilityLabel(Text("Note"))
+        .accessibilityIdentifier("favorite-note-field")
+
+      if saveFailed {
+        Text("Could not save the favorite.")
+          .foregroundStyle(.red)
+      }
+
+      HStack {
+        if item.isFavorite {
+          Button("Remove from Favorites", role: .destructive, action: removeFavorite)
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("remove-favorite")
+        }
+
+        Spacer()
+        Button("clear_alert_cancel") { dismiss() }
+          .keyboardShortcut(.cancelAction)
+          .accessibilityIdentifier("cancel-favorite-edit")
+        Button(item.isFavorite ? "Save" : "Add to Favorites", action: save)
+          .buttonStyle(.borderedProminent)
+          .keyboardShortcut(.defaultAction)
+          .accessibilityIdentifier("save-favorite-note")
+      }
+    }
+    .padding(14)
+    .frame(width: 330)
+    .onAppear { noteFocused = true }
+  }
+
+  private func save() {
+    do {
+      try history.updateFavoriteNote(item, note: note)
+      dismiss()
+    } catch {
+      saveFailed = true
+    }
+  }
+
+  private func removeFavorite() {
+    do {
+      try history.removeFavorite(item)
+      dismiss()
+    } catch {
+      saveFailed = true
+    }
+  }
+}

@@ -541,6 +541,155 @@ class MaccyUITests: XCTestCase {
     assertPopupDismissed()
   }
 
+  func testReopeningAfterCloseResetsFavoritesFilter() {
+    popUpWithHotkey()
+    assertExists(items[copy1])
+
+    let favorites = app.buttons["show-favorites"].firstMatch
+    assertExists(favorites)
+    favorites.click()
+    assertNotExists(items[copy1])
+    search(copy1)
+    assertSearchFieldValue(copy1)
+
+    closePopupByClickingOutside()
+    assertPopupDismissed()
+
+    popUpWithHotkey()
+    assertSearchFieldValue("")
+    assertExists(items[copy1])
+    assertExists(items[copy2])
+  }
+
+  func testReopeningAfterFavoritesRestoresHistoryHeight() {
+    for index in 1...6 {
+      copyToClipboard("\(copy3)-\(index)")
+    }
+    popUpWithHotkey()
+
+    readyPreviewFavoriteButton().click()
+    let editor = app.popovers.firstMatch
+    assertExists(editor)
+    editor.buttons["save-favorite-note"].firstMatch.click()
+    assertNotExists(editor)
+
+    let popup = app.dialogs.firstMatch
+    let historyHeight = popup.frame.height
+    app.buttons["show-favorites"].firstMatch.click()
+    expectation(for: NSPredicate { _, _ in popup.frame.height < historyHeight - 48 }, evaluatedWith: nil)
+    waitForExpectations(timeout: 3)
+
+    closePopupByClickingOutside()
+    assertPopupDismissed()
+    popUpWithHotkey()
+
+    assertExists(items[copy1])
+    expectation(for: NSPredicate { _, _ in abs(popup.frame.height - historyHeight) <= 2 }, evaluatedWith: nil)
+    waitForExpectations(timeout: 3)
+  }
+
+  func testPreviewToolbarUsesEvenSpacingForTextAndImages() {
+    popUpWithHotkey()
+    assertEvenPreviewToolbarSpacing(includeOCR: false)
+
+    app.typeKey(.escape, modifierFlags: [])
+    assertPopupDismissed()
+    copyToClipboard(image1)
+    popUpWithHotkey()
+    assertEvenPreviewToolbarSpacing(includeOCR: true)
+  }
+
+  private func assertEvenPreviewToolbarSpacing(includeOCR: Bool) {
+    let favoriteButton = readyPreviewFavoriteButton()
+    var buttons = [
+      favoriteButton,
+      app.buttons["toggle-pin"].firstMatch,
+      app.buttons["edit-item"].firstMatch,
+      app.buttons["delete-item"].firstMatch
+    ]
+    if includeOCR {
+      buttons.insert(app.buttons["copy-extracted-text"].firstMatch, at: 0)
+    } else {
+      assertNotExists(app.buttons["copy-extracted-text"].firstMatch)
+    }
+
+    buttons.forEach(assertExists)
+    let frames = buttons.map(\.frame)
+    for frame in frames {
+      XCTAssertEqual(frame.width, 26, accuracy: 0.5)
+      XCTAssertEqual(frame.height, 26, accuracy: 0.5)
+    }
+
+    for (left, right) in zip(frames, frames.dropFirst()) {
+      XCTAssertEqual(right.midX - left.midX, 32, accuracy: 0.5)
+      XCTAssertEqual(right.midY, left.midY, accuracy: 0.5)
+    }
+  }
+
+  func testFavoriteNoteStaysWithSelectedItemWhenHoveringAnotherRow() {
+    popUpWithHotkey()
+    let target = items[copy1]
+    let other = items[copy2]
+    assertExists(target)
+    assertExists(other)
+    readyPreviewFavoriteButton().click()
+
+    let popover = app.popovers.firstMatch
+    let field = popover.textFields["favorite-note-field"].firstMatch
+    let note = "note for the first item"
+    assertExists(field)
+    field.typeText(note)
+    popover.buttons["save-favorite-note"].firstMatch.click()
+    assertNotExists(popover)
+
+    readyPreviewFavoriteButton().click()
+    assertExists(field)
+    hover(other)
+    XCTAssertEqual(field.value as? String, note)
+    XCTAssertTrue(target.isSelected)
+    XCTAssertFalse(other.isSelected)
+    assertExists(app.staticTexts[copy1])
+    assertNotExists(app.staticTexts[copy2])
+    popover.buttons["save-favorite-note"].firstMatch.click()
+    assertNotExists(popover)
+    XCTAssertTrue(target.label.contains(note))
+    XCTAssertFalse(other.label.contains(note))
+
+    hover(target)
+    hover(other)
+    assertExists(app.staticTexts[copy2])
+    readyPreviewFavoriteButton().click()
+    assertExists(field)
+    XCTAssertEqual(field.value as? String, "")
+  }
+
+  func testClickOutsideClosesFavoriteEditorAndPopup() {
+    popUpWithHotkey()
+
+    readyPreviewFavoriteButton().click()
+
+    let editor = app.popovers.firstMatch
+    assertExists(editor)
+    assertExists(editor.textFields["favorite-note-field"].firstMatch)
+    closePopupByClickingOutside(avoiding: editor.frame)
+
+    assertNotExists(editor)
+    assertPopupDismissed()
+    popUpWithHotkey()
+    assertNotExists(editor)
+  }
+
+  private func readyPreviewFavoriteButton() -> XCUIElement {
+    let button = app.buttons["edit-favorite"].firstMatch
+    if !button.waitForExistence(timeout: 2) {
+      app.typeKey(.space, modifierFlags: [.control])
+    }
+    assertExists(button)
+    expectation(for: NSPredicate(format: "enabled == 1"), evaluatedWith: button)
+    waitForExpectations(timeout: 3)
+    return button
+  }
+
   private func popUpWithHotkey() {
     simulatePopupHotkey()
     waitUntilPoppedUp()
@@ -556,20 +705,29 @@ class MaccyUITests: XCTestCase {
   }
 
   // Click outside the popup to close it
-  private func closePopupByClickingOutside() {
+  private func closePopupByClickingOutside(avoiding overlay: CGRect = .null) {
     let popup = app.dialogs.firstMatch
     guard popup.exists else {
       return
     }
 
     let popupFrame = popup.frame
-    let screenWidth = NSScreen.screens.first?.frame.width ?? popupFrame.maxX + 100
+    let bounds = popupFrame.union(overlay)
     let margin: CGFloat = 50
-    let targetX = popupFrame.maxX + margin < screenWidth
-      ? popupFrame.maxX + margin
-      : popupFrame.minX - margin
+    let screenSize = NSScreen.screens.first?.frame.size ?? CGSize(width: bounds.maxX + 100, height: bounds.maxY + 100)
+    let screen = CGRect(origin: .zero, size: screenSize)
+    let targets = [
+      CGPoint(x: bounds.maxX + margin, y: popupFrame.midY),
+      CGPoint(x: bounds.minX - margin, y: popupFrame.midY),
+      CGPoint(x: popupFrame.midX, y: bounds.maxY + margin),
+      CGPoint(x: popupFrame.midX, y: bounds.minY - margin)
+    ]
+    guard let target = targets.first(where: screen.contains) else {
+      XCTFail("No point outside the Maccy window is visible")
+      return
+    }
     popup.coordinate(withNormalizedOffset: .zero)
-      .withOffset(CGVector(dx: targetX - popupFrame.minX, dy: popupFrame.height / 2))
+      .withOffset(CGVector(dx: target.x - popupFrame.minX, dy: target.y - popupFrame.minY))
       .click()
   }
 

@@ -104,6 +104,8 @@ class NavigationManager { // swiftlint:disable:this type_body_length
   }
 
   func select(item: HistoryItemDecorator? = nil, footerItem: FooterItem? = nil) {
+    guard !AppState.shared.isEditingItem else { return }
+
     withTransaction(Transaction()) {
       selectWithoutScrolling(item: item, footerItem: footerItem)
       scroll(to: item?.id, item: item)
@@ -111,6 +113,8 @@ class NavigationManager { // swiftlint:disable:this type_body_length
   }
 
   func addToSelection(item: HistoryItemDecorator) {
+    guard !AppState.shared.isEditingItem else { return }
+
     var newSelectionState = selection
     var newLeadItem = leadHistoryItem
 
@@ -140,6 +144,8 @@ class NavigationManager { // swiftlint:disable:this type_body_length
     to toItem: HistoryItemDecorator,
     isRange: Bool
   ) {
+    guard !AppState.shared.isEditingItem else { return }
+
     var newSelectionState = selection
 
     if isRange {
@@ -184,6 +190,8 @@ class NavigationManager { // swiftlint:disable:this type_body_length
     item: HistoryItemDecorator? = nil,
     footerItem: FooterItem? = nil
   ) {
+    guard !AppState.shared.isEditingItem else { return }
+
     if let item = item {
       selectInHistory(item)
     } else if let footerItem = footerItem {

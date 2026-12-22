@@ -8,6 +8,11 @@ struct ContentView: View {
 
   @FocusState private var searchFocused: Bool
 
+  private var visibleFavoriteEditorItem: HistoryItemDecorator? {
+    guard let item = appState.favoriteNoteItem, appState.history.items.contains(item) else { return nil }
+    return item
+  }
+
   var body: some View {
     ZStack {
       if #available(macOS 26.0, *) {
@@ -42,6 +47,7 @@ struct ContentView: View {
               searchFocused = true
             }
             .onMouseMove {
+              guard !appState.isEditingItem else { return }
               appState.navigator.isKeyboardNavigating = false
             }
           } slideout: {
@@ -60,6 +66,12 @@ struct ContentView: View {
     .environment(appState)
     .environment(modifierFlags)
     .environment(\.scenePhase, scenePhase)
+    .onChange(of: visibleFavoriteEditorItem) { _, item in
+      if item == nil {
+        appState.favoriteNoteItem = nil
+        appState.refreshSelectionAfterFavoriteChange()
+      }
+    }
     .onChange(of: appState.isEditingItem) { _, isEditingItem in
       // A sheet's text controls otherwise remain the logical focus target after
       // dismissal, preventing the popup's key handler from receiving shortcuts.

@@ -46,6 +46,9 @@ struct ToolbarButton<Label: View>: View {
     .excludeFromWindowMovableByBackground()
   }
 
+}
+
+extension View {
   func shortcutKeyHelp(
     name: KeyboardShortcuts.Name? = nil,
     key: String,
@@ -61,7 +64,51 @@ struct ToolbarButton<Label: View>: View {
       )
     )
   }
+}
 
+private struct PreviewToolbarButton: View {
+  let symbol: String
+  var isOn = false
+  let action: @MainActor () -> Void
+
+  @State private var isHovered = false
+
+  var body: some View {
+    Button(action: action) {
+      Image(systemName: symbol)
+        .symbolVariant(isOn ? .fill : .none)
+        .font(.system(size: 14, weight: .medium))
+        .frame(width: 26, height: 26)
+        .contentShape(.rect(cornerRadius: 6))
+    }
+    .buttonStyle(PreviewToolbarButtonStyle(isHovered: isHovered))
+    .onHover { isHovered = $0 }
+    .accessibilityAddTraits(isOn ? .isSelected : [])
+    .excludeFromWindowMovableByBackground()
+  }
+}
+
+private struct PreviewToolbarButtonStyle: ButtonStyle {
+  let isHovered: Bool
+
+  @Environment(\.isEnabled) private var isEnabled
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .foregroundStyle(.primary)
+      .background(
+        Color.primary.opacity(backgroundOpacity(isPressed: configuration.isPressed)),
+        in: .rect(cornerRadius: 6)
+      )
+      .opacity(isEnabled ? 1 : 0.4)
+  }
+
+  private func backgroundOpacity(isPressed: Bool) -> Double {
+    guard isEnabled else { return 0 }
+    if isPressed { return 0.22 }
+    if isHovered { return 0.14 }
+    return 0
+  }
 }
 
 struct ToolbarView: View {
@@ -114,32 +161,31 @@ struct ToolbarView: View {
   }
 
   var body: some View {
-    HStack {
-      if !appState.navigator.selection.isEmpty {
-        Spacer()
+    HStack(spacing: 6) {
+      Spacer(minLength: 0)
 
+      if !appState.navigator.selection.isEmpty {
         if selectedImageItem != nil {
-          ToolbarButton {
+          PreviewToolbarButton(symbol: "text.viewfinder") {
             guard let selectedImageText else { return }
             Clipboard.shared.copyInMaccy(selectedImageText)
-          } label: {
-            Image(systemName: "text.viewfinder")
           }
+          .accessibilityIdentifier("copy-extracted-text")
           .shortcutKeyHelp(key: "CopyExtractedText", tableName: "PreviewItemView")
           .disabled(selectedImageText == nil)
         }
 
-        ToolbarButton {
+        if appState.navigator.selection.count == 1, let item = appState.navigator.selection.first {
+          favoriteButton(for: item)
+        }
+
+        PreviewToolbarButton(symbol: "pin", isOn: shouldUnpin) {
           withAnimation {
             appState.togglePin()
           }
-        } label: {
-          if (appState.navigator.selection.items.allSatisfy { $0.isPinned }) {
-            Image(systemName: "pin.slash.fill")
-          } else {
-            Image(systemName: "pin")
-          }
         }
+        .accessibilityLabel(Text(shouldUnpin ? "history_item_unpin_action" : "history_item_pin_action"))
+        .accessibilityIdentifier("toggle-pin")
         .shortcutKeyHelp(
           name: .pin,
           key: shouldUnpin ? "UnpinKey" : "PinKey",
@@ -148,21 +194,18 @@ struct ToolbarView: View {
         )
         .disabled(pinActionDisabled)
 
-        ToolbarButton {
-          appState.isEditingItem = true
+        PreviewToolbarButton(symbol: "pencil.and.list.clipboard") {
+          appState.isEditingContent = true
           editingItem = editableItem
-        } label: {
-          Image(systemName: "pencil.and.list.clipboard")
         }
         .shortcutKeyHelp(key: "EditItem", tableName: "PreviewItemView")
         .disabled(!editItemEnabled)
         .accessibilityIdentifier("edit-item")
 
-        ToolbarButton {
+        PreviewToolbarButton(symbol: "trash") {
           appState.deleteSelection()
-        } label: {
-          Image(systemName: "trash")
         }
+        .accessibilityIdentifier("delete-item")
         .shortcutKeyHelp(
           name: .delete,
           key: "DeleteKey",
@@ -172,14 +215,13 @@ struct ToolbarView: View {
       }
 
       if appState.navigator.pasteStackSelected {
-        ToolbarButton {
+        PreviewToolbarButton(symbol: "stop") {
           appState.removePasteStack()
-        } label: {
-          Image(systemName: "stop")
         }
         .accessibilityLabel(Text("toolbar_remove_paste_stack_action"))
       }
     }
+    .disabled(appState.preview.state != .open)
     .sheet(item: $editingItem, onDismiss: {
       finishEditingPinnedItem()
     }) { item in
@@ -187,8 +229,22 @@ struct ToolbarView: View {
     }
   }
 
+  private func favoriteButton(for item: HistoryItemDecorator) -> some View {
+    let label: LocalizedStringKey = item.isFavorite ? "Edit Favorite" : "Add to Favorites"
+
+    return PreviewToolbarButton(symbol: "star", isOn: item.isFavorite) {
+      appState.editFavorite()
+    }
+    .help(Text(label))
+    .accessibilityLabel(Text(label))
+    .accessibilityIdentifier("edit-favorite")
+    .popover(item: $appState.favoriteNoteItem, arrowEdge: .top) { favorite in
+      FavoriteEditorView(for: favorite, history: appState.history)
+    }
+  }
+
   private func finishEditingPinnedItem() {
     editingItem = nil
-    appState.isEditingItem = false
+    appState.isEditingContent = false
   }
 }

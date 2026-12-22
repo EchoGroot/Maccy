@@ -8,6 +8,8 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
   var statusBarButton: NSStatusBarButton?
   let onClose: () -> Void
 
+  private var outsideClickMonitor: Any?
+
   override var isMovable: Bool {
     get { Defaults[.popupPosition] != .statusItem }
     set {}
@@ -97,6 +99,21 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
       DispatchQueue.main.async {
         self.statusBarButton?.isHighlighted = true
       }
+    }
+  }
+
+  func monitorFavoriteOutsideClicks() {
+    guard isPresented, outsideClickMonitor == nil else { return }
+
+    // The favorite popover may keep key focus after a click reaches another app.
+    outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
+      matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+    ) { [weak self] _ in
+      let appState = AppState.shared
+      guard let self, isPresented, NSApp.alertWindow == nil,
+            !appState.isEditingContent, !appState.navigator.isDragAndDropInProgress else { return }
+
+      close()
     }
   }
 
@@ -210,19 +227,26 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
   override func resignKey() {
     super.resignKey()
     // Don't hide while a modal interaction from this panel is active.
-    if NSApp.alertWindow == nil && !AppState.shared.suppressPopupAutoClose {
+    if isPresented && NSApp.alertWindow == nil && !AppState.shared.suppressPopupAutoClose {
       close()
     }
   }
 
   override func close() {
+    isPresented = false
+    if let outsideClickMonitor {
+      NSEvent.removeMonitor(outsideClickMonitor)
+      self.outsideClickMonitor = nil
+    }
     super.close()
     let appState = AppState.shared
     appState.preview.state = .closed
-    appState.isEditingItem = false
+    appState.isEditingContent = false
+    appState.favoriteNoteItem = nil
+    appState.history.searchQuery = ""
+    appState.history.showsFavoritesOnly = false
     appState.navigator.isDragAndDropInProgress = false
     appState.navigator.isManualMultiSelect = false
-    isPresented = false
     statusBarButton?.isHighlighted = false
     onClose()
   }

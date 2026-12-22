@@ -245,6 +245,105 @@ extension SharedStateTests {
       try assertStorageCounts(items: 0, contents: 0)
     }
 
+    @Test("Favorites survive history limits and both clear actions")
+    func favoritesSurviveHistoryMaintenance() throws {
+      Defaults[.size] = 1
+      let favorite = history.add(historyItem("favorite"))
+      defer { history.delete(favorite) }
+      try history.updateFavoriteNote(favorite, note: "keep this")
+
+      let pinnedFavorite = history.add(historyItem("pinned favorite"))
+      defer { history.delete(pinnedFavorite) }
+      try history.updateFavoriteNote(pinnedFavorite, note: "")
+      history.togglePin(pinnedFavorite)
+
+      let pinned = history.add(historyItem("pinned"))
+      history.togglePin(pinned)
+      history.add(historyItem("evicted"))
+      let recent = history.add(historyItem("recent"))
+
+      #expect(history.items.toArray() == [recent, favorite, pinnedFavorite, pinned])
+      try assertStorageCounts(items: 4, contents: 4)
+      history.clear()
+
+      #expect(history.items.toArray() == [favorite, pinnedFavorite, pinned])
+      try assertStorageCounts(items: 3, contents: 3)
+      history.clearAll()
+
+      #expect(history.items.toArray() == [favorite, pinnedFavorite])
+      #expect(favorite.favoriteNote == "keep this")
+      try assertStorageCounts(items: 2, contents: 2)
+    }
+
+    @Test("Recopying and reloading preserve favorites and their notes")
+    func favoriteSurvivesRecopyAndReload() async throws {
+      history.add(historyItem("recent"))
+      let first = history.add(historyItem("saved command"))
+      defer {
+        history.showsFavoritesOnly = false
+        history.items.toArray()
+          .filter { $0.title == "saved command" }
+          .forEach(history.delete)
+      }
+      try history.updateFavoriteNote(first, note: "  troubleshooting  ")
+
+      let duplicate = history.add(historyItem("saved command"))
+      #expect(throws: (any Error).self) {
+        try history.updateFavoriteNote(first, note: "stale draft")
+      }
+      #expect(duplicate.isFavorite)
+      #expect(duplicate.favoriteNote == "troubleshooting")
+      try assertStorageCounts(items: 2, contents: 2)
+
+      try await history.load()
+      history.showsFavoritesOnly = true
+      let favorite = try #require(history.items.first)
+      #expect(history.items.count == 1)
+      #expect(favorite.title == "saved command")
+      #expect(favorite.favoriteNote == "troubleshooting")
+
+      try history.removeFavorite(favorite)
+      #expect(history.items.isEmpty)
+      history.showsFavoritesOnly = false
+      #expect(history.items.contains(favorite))
+      #expect(favorite.favoriteNote == nil)
+      try history.updateFavoriteNote(favorite, note: "troubleshooting")
+      #expect(favorite.favoriteNote == "troubleshooting")
+    }
+
+    @Test("Favorite editor keeps its item selected across navigation updates")
+    func favoriteEditorKeepsItsItemSelected() throws {
+      let appState = AppState.shared
+      let navigator = appState.navigator
+      let first = history.add(historyItem("favorite editing target"))
+      let second = history.add(historyItem("unrelated preview"))
+      defer {
+        appState.favoriteNoteItem = nil
+        navigator.select()
+        history.delete(first)
+        history.delete(second)
+      }
+
+      try history.updateFavoriteNote(first, note: "first item's note")
+      navigator.select(item: first)
+      appState.editFavorite()
+
+      let editingItem = try #require(appState.favoriteNoteItem)
+      navigator.selectWithoutScrolling(id: second.id)
+      navigator.select(item: second)
+      #expect(editingItem == first)
+      #expect(navigator.leadHistoryItem == first)
+      #expect(navigator.selection.first == first)
+
+      try history.updateFavoriteNote(editingItem, note: "updated first note")
+      #expect(first.favoriteNote == "updated first note")
+      #expect(second.favoriteNote == nil)
+
+      appState.favoriteNoteItem = nil
+      navigator.selectWithoutScrolling(id: second.id)
+      #expect(navigator.leadHistoryItem == second)
+    }
+
     @Test("Max size")
     func maxSize() throws {
       var items: [HistoryItemDecorator] = []

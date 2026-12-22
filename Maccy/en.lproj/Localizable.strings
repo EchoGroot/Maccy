@@ -1,6 +1,6 @@
 "search_placeholder" = "type to search…";
 "clear_tooltip" = "Clear unpinned items.\nSelect with ⇧ to clear all.";
-"clear_all_tooltip" = "Clear all items.";
+"clear_all_tooltip" = "Clear history and pins, keeping favorites.";
 "about_tooltip" = "Read more about the application.";
 "quit_tooltip" = "Quit application.";
 "clear" = "Clear";
@@ -9,7 +9,7 @@
 "quit" = "Quit";
 "preferences" = "Preferences…";
 "clear_alert_message" = "Are you sure you want to clear the history?";
-"clear_alert_comment" = "You can't undo this action.";
+"clear_alert_comment" = "Favorites are kept. You can't undo this action.";
 "clear_alert_cancel" = "Cancel";
 "clear_alert_confirm" = "Clear";
 "status_item_accessibility_label" = "Maccy — clipboard history";
@@ -23,3 +23,17 @@
 "history_item_image_accessibility_label_no_app" = "Image, %dx%d";
 "history_item_image_accessibility_generic" = "Image";
 "toolbar_remove_paste_stack_action" = "Stop paste stack";
+
+"Favorite" = "Favorite";
+"Add to Favorites" = "Add to Favorites";
+"Remove from Favorites" = "Remove from Favorites";
+"Edit Favorite" = "Edit Favorite";
+"New Favorite" = "New Favorite";
+"Optional note" = "Optional note";
+"Note" = "Note";
+"Save" = "Save";
+"Could not save the favorite." = "Could not save the favorite.";
+"Show Favorites" = "Show Favorites";
+"Show Clipboard History" = "Show Clipboard History";
+"No favorites yet" = "No favorites yet";
+"No matching favorites" = "No matching favorites";

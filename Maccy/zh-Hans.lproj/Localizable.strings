@@ -1,6 +1,6 @@
 "search_placeholder" = "搜索…";
 "clear_tooltip" = "清除未置顶的项目。\n按住 ⇧ 以全部清除。";
-"clear_all_tooltip" = "清除全部项目。";
+"clear_all_tooltip" = "清除历史和置顶条目，保留收藏。";
 "about_tooltip" = "查看更多应用信息。";
 "quit_tooltip" = "退出应用。";
 "clear" = "清除";
@@ -9,7 +9,7 @@
 "quit" = "退出";
 "preferences" = "偏好设置…";
 "clear_alert_message" = "确定要清除历史记录吗？";
-"clear_alert_comment" = "无法撤消此操作。";
+"clear_alert_comment" = "收藏会保留。此操作无法撤消。";
 "clear_alert_cancel" = "取消";
 "clear_alert_confirm" = "清除";
 "key_used_error" = "键位已被使用。";
@@ -30,3 +30,17 @@
 "history_item_image_accessibility_label_no_app" = "图像，%d×%d";
 "history_item_image_accessibility_generic" = "图像";
 "toolbar_remove_paste_stack_action" = "停止粘贴堆栈";
+
+"Favorite" = "已收藏";
+"Add to Favorites" = "收藏";
+"Remove from Favorites" = "取消收藏";
+"Edit Favorite" = "编辑收藏";
+"New Favorite" = "新建收藏";
+"Optional note" = "备注（可选）";
+"Note" = "备注";
+"Save" = "保存";
+"Could not save the favorite." = "无法保存收藏。";
+"Show Favorites" = "查看收藏";
+"Show Clipboard History" = "查看剪贴板历史";
+"No favorites yet" = "暂无收藏";
+"No matching favorites" = "没有匹配的收藏";

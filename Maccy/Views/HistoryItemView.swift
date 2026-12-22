@@ -53,6 +53,8 @@ struct HistoryItemView: View {
       isSelected: item.isSelected,
       selectionIndex: item.multiSelectionIndex,
       selectionAppearance: selectionAppearance,
+      isFavorite: item.isFavorite,
+      favoriteNote: item.favoriteNote,
       accessibilityLabel: item.accessibilityLabel
     ) {
       Text(verbatim: item.title)

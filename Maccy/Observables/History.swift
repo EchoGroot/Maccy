@@ -15,6 +15,14 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
   var pasteStack: PasteStack?
 
+  var showsFavoritesOnly = false {
+    didSet {
+      guard showsFavoritesOnly != oldValue else { return }
+      updateSearchResults()
+      AppState.shared.popup.needsResize = true
+    }
+  }
+
   var items: ConcatenatedCollection<HistoryItemDecorator> {
     switch Defaults[.pinTo] {
     case .top:
@@ -24,15 +32,16 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     }
   }
   var pinnedItems: [HistoryItemDecorator] {
-    searchQuery.isEmpty ? allPinnedItems : filteredPinnedItems
+    searchQuery.isEmpty ? itemsInCurrentScope(allPinnedItems) : filteredPinnedItems
   }
   var unpinnedItems: [HistoryItemDecorator] {
-    searchQuery.isEmpty ? allUnpinnedItems : filteredUnpinnedItems
+    searchQuery.isEmpty ? itemsInCurrentScope(allUnpinnedItems) : filteredUnpinnedItems
   }
   var availablePins: [String] { pinManager.availablePins }
 
   var firstPinnedItem: HistoryItemDecorator? { pinnedItems.first }
   var firstUnpinnedItem: HistoryItemDecorator? { unpinnedItems.first }
+  var firstUnfilteredUnpinnedItem: HistoryItemDecorator? { allUnpinnedItems.first }
 
   var searchQuery: String = "" {
     didSet(previousSearchQuery) {
@@ -129,11 +138,8 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     let decorators = sorter.sort(results).map { HistoryItemDecorator($0) }
     pinManager.load(from: decorators)
     allUnpinnedItems = decorators.filter(\.isUnpinned)
-    filteredPinnedItems = allPinnedItems
-    filteredUnpinnedItems = allUnpinnedItems
-
     limitHistorySize(to: Defaults[.size])
-
+    updateSearchResults()
     updateShortcuts()
     // Ensure that panel size is proper *after* loading all items.
     Task {
@@ -143,9 +149,10 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
   @MainActor
   private func limitHistorySize(to maxSize: Int) {
-    if allUnpinnedItems.count >= maxSize {
-      allUnpinnedItems[maxSize...].forEach(delete)
-    }
+    allUnpinnedItems.lazy
+      .filter { !$0.isFavorite }
+      .dropFirst(max(0, maxSize))
+      .forEach(delete)
   }
 
   @MainActor
@@ -174,6 +181,8 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
       item.firstCopiedAt = existingHistoryItem.firstCopiedAt
       item.numberOfCopies += existingHistoryItem.numberOfCopies
       item.pin = existingHistoryItem.pin
+      item.favoritedAt = existingHistoryItem.favoritedAt
+      item.favoriteNote = existingHistoryItem.favoriteNote
       item.title = existingHistoryItem.title
       if !item.fromMaccy {
         item.application = existingHistoryItem.application
@@ -195,7 +204,8 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
     // Remove exceeding items. Do this after the item is added to avoid removing something
     // if a duplicate was found as then the size already stayed the same.
-    limitHistorySize(to: item.pin == nil ? Defaults[.size] - 1 : Defaults[.size])
+    let needsHistorySlot = item.pin == nil && !item.isFavorite
+    limitHistorySize(to: Defaults[.size] - (needsHistorySlot ? 1 : 0))
 
     sessionLog[Clipboard.shared.changeCount] = item
 
@@ -236,24 +246,49 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
   @MainActor
   func clear() {
-    withLogging("Clearing history") {
-      allUnpinnedItems.forEach(cleanup)
-      allUnpinnedItems.removeAll()
-      filteredUnpinnedItems.removeAll()
-      sessionLog.removeValues { $0.pin == nil }
+    clearHistory(includingPins: false)
+  }
 
-      try? Storage.shared.context.transaction {
-        try? Storage.shared.context.delete(
-          model: HistoryItem.self,
-          where: #Predicate { $0.pin == nil }
-        )
-        try? Storage.shared.context.delete(
-          model: HistoryItemContent.self,
-          where: #Predicate { $0.item?.pin == nil }
-        )
+  @MainActor
+  func clearAll() {
+    clearHistory(includingPins: true)
+  }
+
+  @MainActor
+  private func clearHistory(includingPins: Bool) {
+    withLogging(includingPins ? "Clearing all history" : "Clearing history") {
+      let remainingUnpinnedItems = allUnpinnedItems.filter(\.isFavorite)
+      let remainingPinnedItems = includingPins ? allPinnedItems.filter(\.isFavorite) : allPinnedItems
+      let remainingItemIDs = Set((remainingPinnedItems + remainingUnpinnedItems).map(\.item.id))
+      let remainingSessionLog = sessionLog.filter { remainingItemIDs.contains($0.value.id) }
+      allUnpinnedItems.filter { !$0.isFavorite }.forEach(cleanup)
+      if includingPins {
+        allPinnedItems.filter { !$0.isFavorite }.forEach(cleanup)
       }
-      Storage.shared.context.processPendingChanges()
-      try? Storage.shared.context.save()
+
+      let context = Storage.shared.context
+      do {
+        try context.transaction {
+          if includingPins {
+            try context.delete(model: HistoryItem.self, where: #Predicate { $0.favoritedAt == nil })
+          } else {
+            try context.delete(model: HistoryItem.self, where: #Predicate {
+              $0.pin == nil && $0.favoritedAt == nil
+            })
+          }
+          try context.delete(model: HistoryItemContent.self, where: #Predicate { $0.item == nil })
+        }
+      } catch {
+        logger.error("Failed to clear history: \(String(reflecting: error))")
+        return
+      }
+
+      allUnpinnedItems = remainingUnpinnedItems
+      if includingPins {
+        pinManager.load(from: remainingPinnedItems)
+      }
+      sessionLog = remainingSessionLog
+      updateSearchResults()
     }
 
     Clipboard.shared.clear()
@@ -264,39 +299,52 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   }
 
   @MainActor
-  func clearAll() {
-    withLogging("Clearing all history") {
-      allPinnedItems.forEach(cleanup)
-      allUnpinnedItems.forEach(cleanup)
-      allUnpinnedItems.removeAll()
-      filteredPinnedItems.removeAll()
-      filteredUnpinnedItems.removeAll()
-      pinManager.removeAll()
-      sessionLog.removeAll()
+  func removeFavorite(_ item: HistoryItemDecorator) throws {
+    try saveFavorite(item, change: .remove)
+  }
 
-      do {
-        let context = Storage.shared.context
-        try context.transaction {
-          // Bulk deletion cannot remove children with live inverse relationships.
-          try context.delete(
-            model: HistoryItemContent.self,
-            where: #Predicate { $0.item == nil }
-          )
-          try context.delete(model: HistoryItem.self)
-          try context.delete(model: HistoryItemContent.self)
-        }
-      } catch {
-        logger.error("Failed to clear storage: \(String(reflecting: error))")
-      }
-      Storage.shared.context.processPendingChanges()
-      try? Storage.shared.context.save()
+  @MainActor
+  func updateFavoriteNote(_ item: HistoryItemDecorator, note: String) throws {
+    let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+    try saveFavorite(item, change: .updateNote(trimmedNote.isEmpty ? nil : trimmedNote))
+  }
+
+  private enum FavoriteChange {
+    case updateNote(String?)
+    case remove
+  }
+
+  private enum FavoriteError: Error {
+    case itemNoLongerInHistory
+  }
+
+  @MainActor
+  private func saveFavorite(_ item: HistoryItemDecorator, change: FavoriteChange) throws {
+    guard firstStoredItem(where: { $0 == item }) != nil else {
+      throw FavoriteError.itemNoLongerInHistory
     }
 
-    Clipboard.shared.clear()
-    AppState.shared.popup.close()
-    Task {
-      AppState.shared.popup.needsResize = true
+    let previousDate = item.item.favoritedAt
+    let previousNote = item.item.favoriteNote
+    switch change {
+    case .updateNote(let note):
+      item.item.favoritedAt = previousDate ?? .now
+      item.item.favoriteNote = note
+    case .remove:
+      item.item.favoritedAt = nil
     }
+
+    do {
+      try Storage.shared.context.save()
+    } catch {
+      item.item.favoritedAt = previousDate
+      item.item.favoriteNote = previousNote
+      logger.error("Failed to save favorite: \(String(reflecting: error))")
+      throw error
+    }
+
+    updateSearchResults()
+    AppState.shared.popup.needsResize = true
   }
 
   @MainActor
@@ -342,6 +390,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
   @MainActor
   private func cleanup(_ item: HistoryItemDecorator) {
+    AppState.shared.closeFavoriteEditorForRemovedItem(item)
     item.cleanupImages()
   }
 
@@ -489,7 +538,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
   @MainActor
   func movePin(from source: IndexSet, to destination: Int) {
-    guard searchQuery.isEmpty else { return }
+    guard searchQuery.isEmpty, !showsFavoritesOnly else { return }
     pinManager.move(from: source, to: destination)
   }
 
@@ -524,13 +573,17 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
   private func updateSearchResults() {
     filteredPinnedItems = filteredItems(
-      from: search.search(string: searchQuery, within: allPinnedItems)
+      from: search.search(string: searchQuery, within: itemsInCurrentScope(allPinnedItems))
     )
     filteredUnpinnedItems = filteredItems(
-      from: search.search(string: searchQuery, within: allUnpinnedItems)
+      from: search.search(string: searchQuery, within: itemsInCurrentScope(allUnpinnedItems))
     )
 
     updateUnpinnedShortcuts()
+  }
+
+  private func itemsInCurrentScope(_ items: [HistoryItemDecorator]) -> [HistoryItemDecorator] {
+    showsFavoritesOnly ? items.filter(\.isFavorite) : items
   }
 
   private func filteredItems(from results: [Search.SearchResult]) -> [HistoryItemDecorator] {

@@ -11,15 +11,33 @@ struct HeaderView: View {
     return controller.placement
   }
 
-  var body: some View {
-    HStack(alignment: .top, spacing: 0) {
-      HStack(alignment: .center, spacing: 0) {
-        ListHeaderView(
-          searchFocused: $searchFocused,
-          searchQuery: $appState.history.searchQuery
-        )
-        .padding(.horizontal, Popup.horizontalPadding)
+  private var favoritesHelp: LocalizedStringKey {
+    appState.history.showsFavoritesOnly ? "Show Clipboard History" : "Show Favorites"
+  }
 
+  var body: some View {
+    HStack(spacing: 0) {
+      ListHeaderView(
+        searchFocused: $searchFocused,
+        searchQuery: $appState.history.searchQuery
+      )
+      .padding(.horizontal, Popup.horizontalPadding)
+      .opacity(appState.searchVisible ? 1 : 0)
+      .accessibilityHidden(!appState.searchVisible)
+
+      ToolbarButton {
+        appState.toggleFavoritesOnly()
+        searchFocused = true
+      } label: {
+        Image(systemName: appState.history.showsFavoritesOnly ? "star.fill" : "star")
+          .foregroundStyle(.primary)
+      }
+      .help(Text(favoritesHelp))
+      .accessibilityLabel(Text(favoritesHelp))
+      .accessibilityIdentifier("show-favorites")
+      .padding(.trailing, Popup.horizontalPadding * 2)
+
+      if appState.searchVisible {
         ToolbarButton {
           controller.togglePreview()
         } label: {
@@ -36,15 +54,12 @@ struct HeaderView: View {
         )
         .padding(.trailing, Popup.horizontalPadding)
       }
-      .opacity(appState.searchVisible ? 1 : 0)
-      .accessibilityHidden(!appState.searchVisible)
-      .layoutPriority(1)
     }
+    .layoutPriority(1)
     .padding(.top, Popup.verticalPadding)
     .padding(.horizontal, 10)
     .animation(.default.speed(3), value: appState.navigator.leadSelection)
     .background(.clear)
-    .frame(maxHeight: !appState.searchVisible ? 0 : nil, alignment: .top)
     .readHeight(appState, into: \.popup.headerHeight)
   }
 }

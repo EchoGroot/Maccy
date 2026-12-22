@@ -40,6 +40,8 @@ struct ListItemView<Title: View, ID: Hashable>: View {
   var selectionIndex: Int?
   var help: LocalizedStringKey?
   var selectionAppearance: SelectionAppearance = .none
+  var isFavorite = false
+  var favoriteNote: String?
   // Complete description used when the row's visual content is hidden from accessibility.
   var accessibilityLabel: String = ""
   @ViewBuilder var title: () -> Title
@@ -91,6 +93,21 @@ struct ListItemView<Title: View, ID: Hashable>: View {
       Spacer()
 
       HStack(spacing: 5) {
+        if let favoriteNote {
+          Text(verbatim: favoriteNote.removingScalarsUnsafeForTitleLayout())
+            .font(.caption)
+            .lineLimit(1)
+            .frame(maxWidth: 110, alignment: .trailing)
+            .foregroundStyle(isSelected ? Color.white : Color.secondary)
+            .accessibilityHidden(true)
+        }
+
+        if isFavorite {
+          Image(systemName: "star.fill")
+            .font(.caption)
+            .accessibilityHidden(true)
+        }
+
         if let displaySelectionIndex {
           Text(displaySelectionIndex)
             .font(.caption)

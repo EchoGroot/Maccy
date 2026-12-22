@@ -63,6 +63,11 @@ class HistoryItemDecorator: Identifiable, Hashable, HasVisibility {
 
   var isPinned: Bool { item.pin != nil }
   var isUnpinned: Bool { item.pin == nil }
+  var isFavorite: Bool { item.isFavorite }
+
+  var favoriteNote: String? {
+    isFavorite ? item.favoriteNote : nil
+  }
 
   func hash(into hasher: inout Hasher) {
     // We need to hash title and attributedTitle, so SwiftUI knows it needs to update the view if they chage
@@ -100,6 +105,12 @@ class HistoryItemDecorator: Identifiable, Hashable, HasVisibility {
     }
     if isPinned {
       parts.append(NSLocalizedString("history_item_pinned_accessibility_value", comment: ""))
+    }
+    if isFavorite {
+      parts.append(NSLocalizedString("Favorite", comment: ""))
+      if let favoriteNote {
+        parts.append(favoriteNote)
+      }
     }
     if let index = multiSelectionIndex {
       parts.append(

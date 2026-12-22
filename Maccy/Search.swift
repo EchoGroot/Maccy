@@ -29,6 +29,8 @@ class Search {
     var score: Double?
     var object: Searchable
     var ranges: [Range<String.Index>] = []
+
+    var matchScore: Double { score ?? 0 }
   }
 
   typealias Searchable = HistoryItemDecorator
@@ -48,7 +50,7 @@ class Search {
       return simpleSearch(string: string, within: within, options: .regularExpression)
     case .fuzzy:
       return fuzzySearch(string: string, within: within)
-    default:
+    case .exact:
       return simpleSearch(string: string, within: within, options: .caseInsensitive)
     }
   }
@@ -56,9 +58,9 @@ class Search {
   private func fuzzySearch(string: String, within: [Searchable]) -> [SearchResult] {
     let pattern = fuse.createPattern(from: string)
     let searchResults: [SearchResult] = within.compactMap { item in
-      fuzzySearch(for: pattern, in: item.title, of: item)
+      matchItem(item) { fuzzySearch(for: pattern, in: $0, of: item) }
     }
-    let sortedResults = searchResults.sorted(by: { ($0.score ?? 0) < ($1.score ?? 0) })
+    let sortedResults = searchResults.sorted(by: { $0.matchScore < $1.matchScore })
     return sortedResults
   }
 
@@ -96,7 +98,9 @@ class Search {
     within: [Searchable],
     options: NSString.CompareOptions
   ) -> [SearchResult] {
-    return within.compactMap { simpleSearch(for: string, in: $0.title, of: $0, options: options) }
+    return within.compactMap { item in
+      matchItem(item) { simpleSearch(for: string, in: $0, of: item, options: options) }
+    }
   }
 
   private func simpleSearch(
@@ -110,6 +114,27 @@ class Search {
     } else {
       return nil
     }
+  }
+
+  private func matchItem(_ item: Searchable, match: (String) -> SearchResult?) -> SearchResult? {
+    var bestResult = match(item.title)
+    var bestScore = bestResult?.matchScore ?? .infinity
+    guard item.isFavorite, bestScore > 0 else { return bestResult }
+
+    if let note = item.favoriteNote, var result = match(note), result.matchScore < bestScore {
+      result.ranges = []
+      bestResult = result
+      bestScore = result.matchScore
+    }
+
+    guard bestScore > 0 else { return bestResult }
+
+    let content = item.item.previewableText
+    if content != item.title, var result = match(content), result.matchScore < bestScore {
+      result.ranges = []
+      bestResult = result
+    }
+    return bestResult
   }
 
   private func mixedSearch(string: String, within: [Searchable]) -> [SearchResult] {

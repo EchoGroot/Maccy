@@ -100,8 +100,16 @@ struct HistoryListView: View {
 
     ScrollView {
       ScrollViewReader { proxy in
-        MultipleSelectionListView(items: unpinnedItems) { previous, item, next, index in
-          HistoryItemView(item: item, previous: previous, next: next, index: index)
+        VStack(spacing: 0) {
+          if appState.history.showsFavoritesOnly && pinnedItems.isEmpty && unpinnedItems.isEmpty {
+            Text(searchQuery.isEmpty ? "No favorites yet" : "No matching favorites")
+              .foregroundStyle(.secondary)
+              .frame(maxWidth: .infinity, minHeight: Popup.itemHeight)
+          }
+
+          MultipleSelectionListView(items: unpinnedItems) { previous, item, next, index in
+            HistoryItemView(item: item, previous: previous, next: next, index: index)
+          }
         }
         .padding(.top, scrollTopPadding)
         .padding(.bottom, scrollBottomPadding)

@@ -225,6 +225,32 @@ extension SharedStateTests {
       #expect(search("m") == [])
     }
 
+    @Test("Favorites match notes and clipboard content across search modes")
+    func searchesFavorites() {
+      let model = Self.historyItemWithTitle("kubectl logs")
+      model.title = "Short alias"
+      model.favoritedAt = .now
+      model.favoriteNote = "Container troubleshooting"
+      let favorite = HistoryItemDecorator(model)
+      let search = Search()
+
+      for mode in Search.Mode.allCases {
+        Defaults[.searchMode] = mode
+        let noteResults = search.search(string: "troubleshooting", within: [favorite])
+        #expect(noteResults.map(\.object) == [favorite])
+        #expect(noteResults.first?.ranges.isEmpty == true)
+
+        let contentResults = search.search(string: "kubectl", within: [favorite])
+        #expect(contentResults.map(\.object) == [favorite])
+        #expect(contentResults.first?.ranges.isEmpty == true)
+      }
+
+      Defaults[.searchMode] = .exact
+      #expect(search.search(string: "alias", within: [favorite]).first?.ranges.count == 1)
+      model.favoritedAt = nil
+      #expect(search.search(string: "troubleshooting", within: [favorite]).isEmpty)
+    }
+
     private func search(_ string: String) -> [Search.SearchResult] {
       return Search().search(string: string, within: items)
     }

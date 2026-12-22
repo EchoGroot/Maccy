@@ -17,7 +17,10 @@ class AppState: Sendable {
   var navigator: NavigationManager
   var preview: SlideoutController
 
-  var isEditingItem: Bool = false
+  var isEditingContent = false
+  var favoriteNoteItem: HistoryItemDecorator?
+  var isEditingItem: Bool { isEditingContent || favoriteNoteItem != nil }
+
   var suppressPopupAutoClose: Bool {
     return navigator.isDragAndDropInProgress || isEditingItem
   }
@@ -31,7 +34,7 @@ class AppState: Sendable {
   }
 
   var menuIconText: String {
-    var title = history.firstUnpinnedItem?.text.shortened(to: 100)
+    var title = history.firstUnfilteredUnpinnedItem?.text.shortened(to: 100)
       .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     title.unicodeScalars.removeAll(where: CharacterSet.newlines.contains)
     return title.shortened(to: 20)
@@ -72,9 +75,36 @@ class AppState: Sendable {
       } else {
         item.action()
       }
-    } else {
+    } else if !history.showsFavoritesOnly {
       Clipboard.shared.copyInMaccy(history.searchQuery)
       history.searchQuery = ""
+    }
+  }
+
+  func toggleFavoritesOnly() {
+    history.showsFavoritesOnly.toggle()
+    navigator.highlightFirst()
+  }
+
+  func editFavorite() {
+    guard !isEditingItem, navigator.selection.count == 1,
+          let item = navigator.leadHistoryItem, history.items.contains(item) else { return }
+
+    navigator.hoverSelectionWhileKeyboardNavigating = nil
+    favoriteNoteItem = item
+    appDelegate?.panel.monitorFavoriteOutsideClicks()
+  }
+
+  func closeFavoriteEditorForRemovedItem(_ item: HistoryItemDecorator) {
+    guard favoriteNoteItem == item else { return }
+
+    favoriteNoteItem = nil
+    navigator.select()
+  }
+
+  func refreshSelectionAfterFavoriteChange() {
+    if let selectedItem = navigator.leadHistoryItem, !history.items.contains(selectedItem) {
+      navigator.highlightFirst()
     }
   }
 

@@ -117,11 +117,6 @@ final class PinManager {
     }
   }
 
-  func removeAll() {
-    pinnedItems.removeAll()
-    Defaults[.pinOrder] = PinOrder()
-  }
-
   func move(from source: IndexSet, to destination: Int) {
     pinnedItems.moveElements(from: source, to: destination)
     Defaults[.pinOrder] = PinOrder(pins: pinnedItems.compactMap(\.item.pin))
